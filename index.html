@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Juego romántico - Atrapa corazones</title>
+    <style>
+      :root {
+        --bg1: #ffdde1;
+        --bg2: #ee9ca7;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body,
+      html {
+        height: 100%;
+        margin: 0;
+        font-family: Arial, sans-serif;
+      }
+      body {
+        background: linear-gradient(to bottom, var(--bg1), var(--bg2));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #juego {
+        position: relative;
+        width: 100%;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      /* cesta (usa emoji) */
+      #cesta {
+        position: absolute;
+        bottom: 90px;
+        left: 50%;
+        transform: translateX(0); /* controlaremos left desde JS */
+        width: 80px;
+        height: 80px;
+        border-radius: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 44px;
+        background: rgba(255, 255, 255, 0.9);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+        user-select: none;
+        touch-action: none; /* para drag */
+      }
+
+      .corazon {
+        position: absolute;
+        top: -60px;
+        font-size: 32px;
+        user-select: none;
+        pointer-events: none;
+        will-change: transform, top;
+      }
+
+      #puntaje {
+        position: absolute;
+        top: 18px;
+        left: 14px;
+        font-weight: bold;
+        font-size: 20px;
+        color: #fff;
+        text-shadow: 1px 1px 6px rgba(0, 0, 0, 0.6);
+      }
+
+      /* controles (botones grandes) */
+      #controles {
+        position: absolute;
+        bottom: 12px;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        gap: 36px;
+        pointer-events: auto;
+      }
+      .btn {
+        width: 78px;
+        height: 78px;
+        border-radius: 50%;
+        border: none;
+        font-size: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(255, 255, 255, 0.88);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+        touch-action: none;
+        user-select: none;
+      }
+      .btn:active {
+        transform: scale(0.98);
+      }
+
+      /* overlay final */
+      #overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(0, 0, 0, 0.45);
+        z-index: 40;
+        padding: 20px;
+        gap: 12px;
+        text-align: center;
+        color: #fff;
+        font-size: 20px;
+        display: none;
+      }
+      #overlay .card {
+        background: linear-gradient(
+          120deg,
+          rgba(255, 255, 255, 0.08),
+          rgba(255, 255, 255, 0.02)
+        );
+        padding: 18px;
+        border-radius: 12px;
+        backdrop-filter: blur(6px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      }
+      #overlay button {
+        margin-top: 10px;
+        padding: 10px 18px;
+        border-radius: 10px;
+        border: none;
+        font-weight: bold;
+        background: #fff;
+        color: #b3003b;
+      }
+
+      /* instrucción pequeña */
+      #hint {
+        position: absolute;
+        top: 18px;
+        right: 14px;
+        color: #fff;
+        font-size: 13px;
+        text-shadow: 1px 1px 6px rgba(0, 0, 0, 0.6);
+      }
+
+      @media (min-width: 700px) {
+        #cesta {
+          width: 100px;
+          height: 100px;
+          font-size: 54px;
+          bottom: 110px;
+        }
+        .btn {
+          width: 90px;
+          height: 90px;
+          font-size: 34px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="juego">
+      <div id="puntaje">Puntos: 0</div>
+      <div id="hint">Toca ⬅️ ➡️ o arrastra la cesta</div>
+
+      <div id="cesta" aria-label="cesta" role="img">🎁</div>
+
+      <div id="controles">
+        <button class="btn" id="izq" aria-label="mover izquierda">⬅️</button>
+        <button class="btn" id="der" aria-label="mover derecha">➡️</button>
+      </div>
+
+      <div id="overlay" aria-hidden="true">
+        <div class="card">
+          <div id="mensajeFinal">💖 Te ganaste mi corazón 💖</div>
+          <button id="reiniciar">Jugar otra vez</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const juego = document.getElementById("juego");
+        const cesta = document.getElementById("cesta");
+        const puntajeTxt = document.getElementById("puntaje");
+        const btnIzq = document.getElementById("izq");
+        const btnDer = document.getElementById("der");
+        const overlay = document.getElementById("overlay");
+        const reiniciarBtn = document.getElementById("reiniciar");
+
+        let score = 0;
+        const target = 10;
+        let running = true;
+
+        // tamaños y posición de la cesta (en px)
+        let basketW = 80;
+        let basketH = 80;
+        let basketX = 0; // izquierda en px
+        const padding = 8;
+
+        // movimiento continuo
+        let moveDir = 0; // -1 izquierda, 1 derecha
+        const basketSpeed = 0.45; // px per ms (ajustable)
+
+        // hearts management
+        const hearts = [];
+        let spawnTimer = 0;
+
+        // ajustar tamaños según pantalla
+        function ajustarTamanos() {
+          const w = window.innerWidth;
+          basketW = Math.max(56, Math.round(w * 0.16));
+          basketH = basketW;
+          cesta.style.width = basketW + "px";
+          cesta.style.height = basketH + "px";
+          cesta.style.fontSize = Math.round(basketW * 0.55) + "px";
+          // si no hay posición inicial, centrar
+          if (!basketX) {
+            basketX = (window.innerWidth - basketW) / 2;
+          } else {
+            // clamp
+            basketX = Math.min(
+              Math.max(padding, basketX),
+              window.innerWidth - basketW - padding
+            );
+          }
+          cesta.style.left = basketX + "px";
+        }
+        ajustarTamanos();
+        window.addEventListener("resize", () => {
+          ajustarTamanos();
+        });
+
+        // crear un corazón (usa emoji)
+        function spawnHeart() {
+          const el = document.createElement("div");
+          el.className = "corazon";
+          el.textContent = "💖";
+          const startX = Math.random() * (window.innerWidth - 30);
+          el.style.left = startX + "px";
+          el.style.top = "-60px";
+          juego.appendChild(el);
+          hearts.push({
+            el,
+            x: startX,
+            y: -60,
+            speed: 0.12 + Math.random() * 0.25, // px/ms
+          });
+        }
+
+        // detectar colisión (rectángulos)
+        function rectsOverlap(a, b) {
+          return !(
+            a.right < b.left ||
+            a.left > b.right ||
+            a.bottom < b.top ||
+            a.top > b.bottom
+          );
+        }
+
+        // game loop
+        let lastTs = performance.now();
+        function frame(ts) {
+          const dt = ts - lastTs;
+          lastTs = ts;
+
+          if (running) {
+            // mover cesta si se mantiene pulsado
+            if (moveDir !== 0) {
+              basketX += moveDir * basketSpeed * dt;
+              basketX = Math.min(
+                Math.max(padding, basketX),
+                window.innerWidth - basketW - padding
+              );
+              cesta.style.left = basketX + "px";
+            }
+
+            // spawn timer
+            spawnTimer -= dt;
+            if (spawnTimer <= 0) {
+              spawnHeart();
+              spawnTimer = 700 + Math.random() * 1400; // ms
+            }
+
+            // mover corazones
+            for (let i = hearts.length - 1; i >= 0; i--) {
+              const h = hearts[i];
+              h.y += h.speed * dt;
+              h.el.style.top = Math.round(h.y) + "px";
+
+              // si se sale por abajo lo eliminamos
+              if (h.y > window.innerHeight + 50) {
+                h.el.remove();
+                hearts.splice(i, 1);
+                continue;
+              }
+
+              // colisión con cesta usando getBoundingClientRect
+              const rectH = h.el.getBoundingClientRect();
+              const rectB = cesta.getBoundingClientRect();
+              if (rectsOverlap(rectH, rectB)) {
+                // atrapado
+                h.el.remove();
+                hearts.splice(i, 1);
+                score++;
+                puntajeTxt.textContent = "Puntos: " + score;
+                // efecto simple: un pequeño "pop" visual (escala)
+                cesta.animate(
+                  [
+                    { transform: "scale(1)" },
+                    { transform: "scale(1.06)" },
+                    { transform: "scale(1)" },
+                  ],
+                  { duration: 180 }
+                );
+
+                if (score >= target) {
+                  // victoria
+                  running = false;
+                  overlay.style.display = "flex";
+                  overlay.setAttribute("aria-hidden", "false");
+                }
+              }
+            }
+          }
+
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+
+        // pointer controls: botones (soportan mouse y touch)
+        function pointerDownDir(dir) {
+          moveDir = dir;
+        }
+        function pointerUpDir() {
+          moveDir = 0;
+        }
+
+        btnIzq.addEventListener("pointerdown", () => pointerDownDir(-1));
+        btnDer.addEventListener("pointerdown", () => pointerDownDir(1));
+        btnIzq.addEventListener("pointerup", pointerUpDir);
+        btnDer.addEventListener("pointerup", pointerUpDir);
+        btnIzq.addEventListener("pointercancel", pointerUpDir);
+        btnDer.addEventListener("pointercancel", pointerUpDir);
+        // también pointerleave por si sale del botón
+        btnIzq.addEventListener("pointerleave", pointerUpDir);
+        btnDer.addEventListener("pointerleave", pointerUpDir);
+
+        // permitir tap único (mueve un paso) para usuarios que no mantengan pulsado
+        btnIzq.addEventListener("click", () => {
+          basketX = Math.max(padding, basketX - basketW * 0.5);
+          cesta.style.left = basketX + "px";
+        });
+        btnDer.addEventListener("click", () => {
+          basketX = Math.min(
+            window.innerWidth - basketW - padding,
+            basketX + basketW * 0.5
+          );
+          cesta.style.left = basketX + "px";
+        });
+
+        // drag por la cesta (arrastrar con el dedo)
+        let dragging = false;
+        cesta.addEventListener("pointerdown", (ev) => {
+          dragging = true;
+          cesta.setPointerCapture(ev.pointerId);
+        });
+        cesta.addEventListener("pointermove", (ev) => {
+          if (!dragging) return;
+          // centrar la cesta en el punto x del dedo
+          basketX = ev.clientX - basketW / 2;
+          basketX = Math.min(
+            Math.max(padding, basketX),
+            window.innerWidth - basketW - padding
+          );
+          cesta.style.left = basketX + "px";
+        });
+        cesta.addEventListener("pointerup", (ev) => {
+          dragging = false;
+          try {
+            cesta.releasePointerCapture(ev.pointerId);
+          } catch (e) {}
+        });
+        cesta.addEventListener("pointercancel", () => {
+          dragging = false;
+        });
+
+        // reiniciar juego
+        function reiniciar() {
+          // limpiar corazones
+          for (const h of hearts) if (h.el && h.el.parentNode) h.el.remove();
+          hearts.length = 0;
+          score = 0;
+          puntajeTxt.textContent = "Puntos: 0";
+          overlay.style.display = "none";
+          overlay.setAttribute("aria-hidden", "true");
+          running = true;
+          spawnTimer = 600;
+        }
+        reiniciarBtn.addEventListener("click", reiniciar);
+
+        // iniciar timer inicial
+        spawnTimer = 600;
+
+        // POR SI: touch gestures de deslizamiento horizontal (opcional)
+        // (ya tienes drag y botones; no es imprescindible)
+      })();
+    </script>
+  </body>
+</html>
